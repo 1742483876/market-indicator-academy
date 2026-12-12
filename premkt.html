@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>盘前买卖点看图 · 小七投研</title>
+<script src="echarts.min.js"></script>
+<style>
+:root{--bg:#faf8f4;--card:#fff;--ink:#2b2620;--ink2:#6b6257;--line:#e8e2d8;--up:#d6342c;--down:#1c9a4b;--stop:#f08c00;--pur:#7a3fb0;--blue:#1f6fd1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:14px 14px 60px}
+a.back{color:var(--ink2);text-decoration:none;font-size:13px}
+h1{font-size:22px;margin:6px 0 2px}.sub{color:var(--ink2);font-size:13px;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.verdict{border-left:4px solid var(--stop);font-size:14px}.verdict b{color:var(--up)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+.grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;font-size:14px;padding:5px 12px;border:1px solid var(--line);background:#fff;border-radius:9px;cursor:pointer;color:var(--ink)}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+select{min-width:210px}
+#chart{width:100%;height:720px}@media(max-width:700px){#chart{height:620px}select{min-width:150px}}
+.legend{font-size:12.5px;color:var(--ink2);display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 2px 6px}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px dashed;vertical-align:middle;margin-right:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--ink2);font-weight:600;background:#fbf9f5}th:first-child,td:first-child{text-align:left}
+.up{color:var(--up);font-weight:600}.dn{color:var(--down);font-weight:600}.mut{color:var(--ink2)}
+.scroll{overflow-x:auto}.small{font-size:12.5px;color:var(--ink2)}
+tr.cur td{background:#fff7e6}
+.dsum{font-size:14px}
+</style></head><body><div class="wrap">
+<a class="back" href="./">‹ 返回指标学堂</a>
+<h1>盘前买卖点看图</h1>
+<div class="sub">SOXL / SOXS / TQQQ / SQQQ · 1 分钟线 · 含盘前盘后（美东 4:00–20:00）· MACD 每天 4:00 起算 · 买点 / 卖点 / 止盈止损直接画在图上</div>
+<div class="card verdict" id="verdict">加载中…</div>
+<div class="bar">
+  <div class="grp" id="syms"></div>
+  <div class="grp"><button id="prev">‹</button><select id="day"></select><button id="next">›</button></div>
+  <div class="grp" id="presets"></div>
+  <div class="grp" id="range"><button data-r="pre" class="on">盘前</button><button data-r="all">全天</button></div>
+</div>
+<div class="card"><div id="chart"></div>
+<div class="legend"><span><b style="color:#d6342c">▲</b> 买入（信号后下一根开盘）</span><span><b style="color:#d6342c">▼</b>/<b style="color:#1c9a4b">▼</b> 卖出（红=赚 绿=亏）</span>
+<span><i style="border-color:#f08c00"></i>止损价</span><span><i style="border-color:#d6342c"></i>止盈价</span><span><i style="border-color:#7a3fb0"></i>DIF 起点（MACD 图里）</span>
+<span style="color:#f08c00">橙色底 = 风险区</span><span style="color:#d6342c">红色底 = 目标区</span><span>○ 空心圆 = 突破信号（含被占用没买的）</span></div></div>
+<div class="card dsum" id="daysum"></div>
+<div class="card scroll"><table id="trades"></table></div>
+<div class="card scroll" id="stats"></div>
+<div class="card small" id="note"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const S={sym:'SOXS',day:null,preset:'dif_s1',range:'pre'};
+let IDX=null,CH=null;const cache={};
+const f2=(x,n=2)=>x==null?'—':(+x).toFixed(n);
+const pc=(x,n=2)=>x==null?'—':((x>0?'+':'')+(+x).toFixed(n)+'%');
+const cls=x=>x>0?'up':(x<0?'dn':'');
+async function jget(u){const r=await fetch(u+'?v='+(IDX?encodeURIComponent(IDX.built):Date.now()));if(!r.ok)throw new Error(u+' '+r.status);return r.json();}
+async function getDay(sym,day){const k=sym+day;if(cache[k])return cache[k];try{cache[k]=await jget(`premkt/${sym}_${day}.json`);}catch(e){cache[k]=null;}return cache[k];}
+function hashSet(){location.hash=`#${S.sym}/${S.day}/${S.preset}`}
+function hashGet(){const p=(location.hash||'').slice(1).split('/');if(p.length>=1&&IDX.syms.includes(p[0]))S.sym=p[0];if(p[1]&&IDX.days.includes(p[1]))S.day=p[1];if(p[2]&&IDX.presets.some(x=>x.key===p[2]))S.preset=p[2];}
+function why(t){return(t.why==='止损'&&t.ret>0)?'跟踪止盈':t.why}
+function fillDays(){
+  const sel=$('day');sel.innerHTML='';
+  IDX.days.forEach(d=>{const info=(IDX.per_day[d]||{})[S.sym];const o=document.createElement('option');o.value=d;
+    const lab=`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6)}`;
+    o.textContent=info?`${lab}　${info.sig}信号 · ${(info.tr[S.preset]||0)}笔 · ${pc(info.pnl[S.preset])}`:`${lab}　无数据`;
+    if(d===S.day)o.selected=true;sel.appendChild(o);});
+}
+function fillButtons(){
+  $('syms').innerHTML=IDX.syms.map(s=>`<button data-s="${s}" class="${s===S.sym?'on':''}">${s}</button>`).join('');
+  $('presets').innerHTML=IDX.presets.map(p=>`<button data-p="${p.key}" class="${p.key===S.preset?'on':''}" title="${p.desc}">${p.name}</button>`).join('');
+  [...$('range').children].forEach(b=>b.classList.toggle('on',b.dataset.r===S.range));
+}
+async function render(){
+  fillButtons();fillDays();hashSet();
+  const D=await getDay(S.sym,S.day);
+  if(!D){$('daysum').innerHTML='这一天这只没有数据。';$('trades').innerHTML='';if(CH)CH.clear();return;}
+  const P=IDX.presets.find(p=>p.key===S.preset);
+  const lab=D.m.map(hm),n=D.m.length,np=D.n_pre;
+  const trades=D.trades[S.preset]||[];
+  const candle=D.o.map((o,i)=>[o,D.c[i],D.l[i],D.h[i]]);
+  const hist=D.dif.map((d,i)=>+(2*(d-D.dea[i])).toFixed(4));
+  const UP='#d6342c',DN='#1c9a4b';
+  const mp=[],ml=[],ma=[],mlD=[];
+  trades.forEach((t,k)=>{
+    const win=t.ret>0;
+    mp.push({coord:[lab[t.p],t.ent],symbol:'triangle',symbolSize:15,itemStyle:{color:UP},label:{show:true,formatter:'买'+(k+1),position:'bottom',color:UP,fontWeight:'bold',fontSize:12}});
+    mp.push({coord:[lab[t.x],t.px],symbol:'triangle',symbolRotate:180,symbolSize:15,itemStyle:{color:win?UP:DN,borderColor:'#222',borderWidth:1},label:{show:true,formatter:`卖${k+1} ${pc(t.ret)}`,position:'top',color:win?UP:DN,fontSize:12}});
+    ml.push([{coord:[lab[t.p],t.ent],lineStyle:{color:win?UP:DN,width:3,type:'solid'},symbol:'none'},{coord:[lab[t.x],t.px],symbol:'none'}]);
+    if(t.sl!=null){ml.push([{coord:[lab[t.p],t.sl],lineStyle:{color:'#f08c00',type:'dashed',width:1.8},symbol:'none',label:{show:true,formatter:'止损 '+f2(t.sl,3),position:'insideEndBottom',color:'#c26f00',fontSize:11}},{coord:[lab[t.x],t.sl],symbol:'none'}]);
+      ma.push([{xAxis:lab[t.p],yAxis:t.ent,itemStyle:{color:'rgba(240,140,0,0.16)'}},{xAxis:lab[t.x],yAxis:t.sl}]);}
+    if(t.tp!=null){ml.push([{coord:[lab[t.p],t.tp],lineStyle:{color:UP,type:'dashed',width:1.8},symbol:'none',label:{show:true,formatter:'止盈 '+f2(t.tp,3),position:'insideEndTop',color:UP,fontSize:11}},{coord:[lab[t.x],t.tp],symbol:'none'}]);
+      ma.push([{xAxis:lab[t.p],yAxis:t.ent,itemStyle:{color:'rgba(214,52,44,0.10)'}},{xAxis:lab[t.x],yAxis:t.tp}]);}
+    if(t.lvl!=null){mlD.push([{coord:[lab[t.p],t.lvl],lineStyle:{color:'#7a3fb0',type:'dashed',width:1.8},symbol:'none',label:{show:true,formatter:'起点 '+f2(t.lvl,4),position:'insideEndTop',color:'#7a3fb0',fontSize:11}},{coord:[lab[t.x],t.lvl],symbol:'none'}]);}
+  });
+  const slS=new Array(n).fill(null),tpS=new Array(n).fill(null);   // 隐形序列：让纵轴把止损/止盈价也算进去
+  trades.forEach(t=>{if(t.sl!=null){slS[t.p]=t.sl;slS[t.x]=t.sl;}if(t.tp!=null){tpS[t.p]=t.tp;tpS[t.x]=t.tp;}});
+  const sigPts=D.sigs.map(s=>({value:[lab[s.i],+(D.l[s.i]*0.9993).toFixed(3)],sig:s}));
+  const vols=D.v.map((v,i)=>({value:v,itemStyle:{color:D.c[i]>=D.o[i]?UP:DN}}));
+  const histD=hist.map(v=>({value:v,itemStyle:{color:v>0?UP:DN}}));
+  const startV=0,endV=(S.range==='pre')?Math.min(n-1,np+3):n-1;
+  const gridL=58;
+  const opt={animation:false,
+    tooltip:{trigger:'axis',axisPointer:{type:'cross'},confine:true,backgroundColor:'rgba(255,255,255,.96)',borderColor:'#ddd',textStyle:{color:'#222',fontSize:12},
+      formatter:ps=>{const i=ps[0].dataIndex;return `<b>${lab[i]}</b>（美东）<br>开 ${f2(D.o[i],3)}　高 ${f2(D.h[i],3)}<br>低 ${f2(D.l[i],3)}　收 ${f2(D.c[i],3)}<br>量 ${D.v[i].toLocaleString()}<br>DIF ${f2(D.dif[i],4)}　DEA ${f2(D.dea[i],4)}<br>红绿柱 ${f2(hist[i],4)}`;}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    dataZoom:[{type:'inside',xAxisIndex:[0,1,2],startValue:startV,endValue:endV},{type:'slider',xAxisIndex:[0,1,2],bottom:4,height:18,startValue:startV,endValue:endV}],
+    grid:[{left:gridL,right:18,top:24,height:'50%'},{left:gridL,right:18,top:'62%',height:'20%'},{left:gridL,right:18,top:'85%',height:'8%'}],
+    xAxis:[0,1,2].map(g=>({type:'category',gridIndex:g,data:lab,boundaryGap:true,axisLabel:{show:g===2,fontSize:11},axisTick:{show:false},axisLine:{lineStyle:{color:'#bbb'}},splitLine:{show:false}})),
+    yAxis:[{gridIndex:0,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:11}},{gridIndex:1,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:11}},{gridIndex:2,splitNumber:2,axisLabel:{show:false},splitLine:{show:false}}],
+    series:[
+      {name:'K线',type:'candlestick',xAxisIndex:0,yAxisIndex:0,data:candle,itemStyle:{color:UP,color0:DN,borderColor:UP,borderColor0:DN},
+        markPoint:{data:mp,animation:false},markLine:{silent:true,symbol:'none',animation:false,data:ml},markArea:{silent:true,data:ma}},
+      {name:'止损范围',type:'line',xAxisIndex:0,yAxisIndex:0,data:slS,showSymbol:false,lineStyle:{opacity:0},tooltip:{show:false},silent:true,connectNulls:false},
+      {name:'止盈范围',type:'line',xAxisIndex:0,yAxisIndex:0,data:tpS,showSymbol:false,lineStyle:{opacity:0},tooltip:{show:false},silent:true,connectNulls:false},
+      {name:'信号',type:'scatter',xAxisIndex:0,yAxisIndex:0,data:sigPts,symbol:'circle',symbolSize:9,itemStyle:{color:'rgba(255,255,255,0)',borderColor:UP,borderWidth:1.5},tooltip:{show:false}},
+      {name:'红绿柱',type:'bar',xAxisIndex:1,yAxisIndex:1,data:histD,barWidth:'80%'},
+      {name:'DIF',type:'line',xAxisIndex:1,yAxisIndex:1,data:D.dif,showSymbol:false,lineStyle:{width:1.3,color:'#e08a00'},markLine:{silent:true,symbol:'none',animation:false,data:mlD}},
+      {name:'DEA',type:'line',xAxisIndex:1,yAxisIndex:1,data:D.dea,showSymbol:false,lineStyle:{width:1.3,color:'#1f6fd1'}},
+      {name:'成交量',type:'bar',xAxisIndex:2,yAxisIndex:2,data:vols,barWidth:'80%'}]};
+  if(!CH){CH=echarts.init($('chart'));window.addEventListener('resize',()=>CH.resize());}
+  CH.setOption(opt,true);
+  // 当日汇总
+  const tot=trades.reduce((a,t)=>a+t.ret,0);
+  $('daysum').innerHTML=`<b>${S.sym} ${D.day}</b>　盘前突破信号 <b>${D.sigs.length}</b> 个　·　「${P.name}」成交 <b>${trades.length}</b> 笔　·　合计毛收益 <b class="${cls(tot)}">${pc(tot)}</b>（扣成本约 ${pc(tot-0.12*trades.length)}）
+   <div class="small">${P.desc}。买点（严格版）：DIF 在零轴上、红柱>0，收盘价与 DIF 都上穿前 30 分钟高点（该前高本身也在零轴上），且这一段红柱前有一段不超过 10 分钟的绿柱（翻绿又快速翻红），翻红那根的 DIF（起点）也在零轴上。</div>`;
+  $('trades').innerHTML=`<tr><th>#</th><th>买入时间</th><th>买入价</th><th>止损价</th><th>止盈价</th><th>卖出时间</th><th>卖出价</th><th>卖出原因</th><th>毛收益</th><th>扣成本后</th><th>持有(分)</th></tr>`+
+    (trades.length?trades.map((t,k)=>`<tr><td>${k+1}</td><td>${lab[t.p]}</td><td>${f2(t.ent,3)}</td><td>${t.sl!=null?f2(t.sl,3):'—'}</td><td>${t.tp!=null?f2(t.tp,3):'—'}</td><td>${lab[t.x]}</td><td>${f2(t.px,3)}</td><td>${why(t)}</td><td class="${cls(t.ret)}">${pc(t.ret)}</td><td class="${cls(t.ret-0.12)}">${pc(t.ret-0.12)}</td><td>${t.hold}</td></tr>`).join(''):`<tr><td colspan="11" class="mut" style="text-align:center">这一天这只在盘前没有满足条件的买点（或被前一笔占用）</td></tr>`);
+  // 4 年统计
+  $('stats').innerHTML=`<b>这 6 种卖法，4 年 4 只合计（${IDX.first} 起，盘前，一次只持一笔，成本 ${IDX.cost}% 来回）</b>
+   <table><tr><th>卖法</th><th>笔数</th><th>胜率</th><th>平均盈</th><th>平均亏</th><th>毛均值</th><th>扣成本后</th><th>测试段（${IDX.split} 起）</th><th>最差一笔</th><th>平均持有(分)</th><th>近${IDX.nd}天</th></tr>`+
+   IDX.presets.map(p=>`<tr class="${p.key===S.preset?'cur':''}"><td>${p.name}</td><td>${p.all.n.toLocaleString()}</td><td>${f2(p.all.win,0)}%</td><td class="up">${pc(p.all.avgwin)}</td><td class="dn">${pc(p.all.avgloss)}</td><td class="${cls(p.all.gross)}">${pc(p.all.gross,3)}</td><td class="${cls(p.all.net)}">${pc(p.all.net,3)}</td><td class="${cls(p.test.net)}">${pc(p.test.net,3)}（${p.test.n.toLocaleString()} 笔）</td><td class="dn">${pc(p.all.worst)}</td><td>${f2(p.hold,0)}</td><td class="${cls(p.last.net)}">${pc(p.last.net,3)}（${p.last.n}）</td></tr>`).join('')+`</table>`;
+}
+async function init(){
+  IDX=await jget('premkt/index.json');
+  S.day=IDX.days[0];hashGet();
+  const best=IDX.presets.reduce((a,p)=>p.all.net>a.all.net?p:a);
+  $('verdict').innerHTML=`<b>先说结论：</b>4 年 4 只合计，这个买点出现 <b>${IDX.presets[0].all.n.toLocaleString()}</b> 次；下面 6 种卖法（含 4 种止盈止损设置）<b>扣掉成本后全部是负的</b>（每笔 ${pc(Math.min(...IDX.presets.map(p=>p.all.net)),3)} ～ ${pc(best.all.net,3)}），测试段（${IDX.split} 以后）也没有一种为正。换了 9 种买点变体 × 28 种卖法共 252 个组合，前半段挑、后半段验，没有一个能过；改成「DIF 必须在零轴上、前高也在零轴上」的严格买点后结论一样。<br>这个页面是<b>看图复盘工具</b>：看每次信号后价格怎么走、止盈止损放哪里会怎样，<b>不是买卖信号</b>。最近几天好看，是少数几笔大单撑的。数据：CNBC 1 分钟线，最后更新 ${IDX.built}。`;
+  $('syms').onclick=e=>{const s=e.target.dataset.s;if(s){S.sym=s;render();}};
+  $('presets').onclick=e=>{const p=e.target.dataset.p;if(p){S.preset=p;render();}};
+  $('range').onclick=e=>{const r=e.target.dataset.r;if(r){S.range=r;render();}};
+  $('day').onchange=e=>{S.day=e.target.value;render();};
+  $('prev').onclick=()=>{const i=IDX.days.indexOf(S.day);if(i<IDX.days.length-1){S.day=IDX.days[i+1];render();}};
+  $('next').onclick=()=>{const i=IDX.days.indexOf(S.day);if(i>0){S.day=IDX.days[i-1];render();}};
+  document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('next').click();});
+  $('note').innerHTML=`说明：① 买入价 = 信号那根走完后的下一根开盘价；止损/止盈在 K 线内触及按触及价成交（跳空则按开盘价）。② 回调低点 = 绿柱段到翻红那根之间的最低价，风险限制在价格的 0.2%～2% 之间；R 倍止盈 = 买入价 + R × 风险。③ ATR 跟踪 = 买入后最高收盘价减去 3 倍买入时的 ATR(14，1 分钟)。④ 成本 0.12% 为来回估计，盘前价差更宽，实际会更差。⑤ 买点只在盘前 4:30–9:15 出现（回测验证过的时段），全天视图用来看后续走势。⑥ 键盘 ← → 切换日期；地址里带 #品种/日期/方案 可直接分享。⑦ 秒级数据还在攒（见报告），暂时只有 1 分钟线。`;
+  render();
+}
+init().catch(e=>{$('verdict').textContent='加载失败：'+e.message;});
+</script></body></html>
