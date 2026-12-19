@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>真实模拟（盲测）· 小七投研</title>
+<script src="echarts.min.js"></script>
+<style>
+:root{--bg:#faf8f4;--card:#fff;--ink:#2b2620;--ink2:#6b6257;--line:#e8e2d8;--up:#d6342c;--down:#1c9a4b;--acc:#1f6fd1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:12px 12px 60px}
+a.back{color:var(--ink2);text-decoration:none;font-size:13px}
+h1{font-size:22px;margin:6px 0 2px}.sub{color:var(--ink2);font-size:13px;margin-bottom:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:9px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+label{font-size:13px;color:var(--ink2)}
+button,select,input{font:inherit;font-size:14px;padding:5px 12px;border:1px solid var(--line);background:#fff;border-radius:9px;color:var(--ink)}
+button{cursor:pointer}button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.go{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600;padding:7px 20px}
+button.buy{border-color:var(--up);color:var(--up)}button.buy.on{background:var(--up);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=number]{width:84px}
+#chart{width:100%;height:640px}@media(max-width:700px){#chart{height:560px}}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 10px;font-size:13px}
+.kv div{background:#fbf9f5;border-radius:8px;padding:6px 10px}.kv b{display:block;font-size:17px}
+.up{color:var(--up)}.dn{color:var(--down)}.mut{color:var(--ink2)}.small{font-size:12.5px;color:var(--ink2)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--ink2);background:#fbf9f5}
+#res{border-left:4px solid var(--acc)}
+.tag{display:inline-block;padding:1px 8px;border-radius:8px;background:#f1ece2;font-size:12px;margin-right:4px}
+</style></head><body><div class="wrap">
+<a class="back" href="./">‹ 返回指标学堂</a>
+<h1>真实模拟（盲测）</h1>
+<div class="sub">随机抽一段真实美股日线，不告诉你是哪只、哪年；你一天一天往前走，自己决定仓位，最后和「一直持有」对比。指令在<b>下一天开盘价</b>成交，不能偷看。</div>
+<div class="card row" id="setup">
+  <label>品种 <select id="sym"><option value="any">盲选（随机）</option><option>SPY</option><option>QQQ</option><option>SMH</option><option>SOXX</option><option>TQQQ</option><option>SOXL</option></select></label>
+  <label>长度 <select id="len"><option value="40">40 天</option><option value="60">60 天</option><option value="120" selected>120 天</option><option value="250">250 天</option></select></label>
+  <label>单边费用(bp) <input type="number" id="fee" value="5" min="0" max="100"></label>
+  <label>种子 <input type="number" id="seed" placeholder="留空随机"></label><span class="small" id="seedshow"></span>
+  <button class="go" id="new">新开一局</button><button id="again">重玩这一段</button>
+</div>
+<div class="card"><div id="chart"></div>
+<div class="small" id="hint"></div></div>
+<div class="card">
+  <div class="row" style="margin-bottom:6px"><span class="mut">明天开盘的目标仓位：</span><span id="tg"></span></div>
+  <div class="row"><button class="go" id="next">下一天 ▶（空格）</button><button id="ff5">快进 5 天</button><button id="end">结束并看结果</button><span class="small" id="pend"></span></div>
+</div>
+<div class="card"><div class="kv" id="kv"></div></div>
+<div class="card" id="res" style="display:none"></div>
+<div class="card"><b>我的战绩</b>（存在这台设备上）<div class="scroll" style="overflow-x:auto"><table id="hist"></table></div></div>
+<div class="card small">说明：① 数据是前复权日线（含分红），美股 SPY / QQQ / SMH / SOXX / TQQQ / SOXL，2010～2026，随机抽到的窗口前会先给你 80 天历史用来看均线和 MACD。② 图上价格已归一化（窗口第一天 = 100），成交量是相对量（窗口前 80 天的平均成交量 = 1，所以看不出是哪只），日期和品种在结束后才揭晓。③ 目标仓位是占总资产的比例，可随时改（偏离不到 2% 不会调仓，免得每天为了漂移付费），成交价 = 下一个交易日开盘价，按你设的单边费用扣费。④ 种子相同、长度相同就是同一段行情：把种子发给小白，可以一起复盘。⑤ 本页只是练习，不是买卖建议；杠杆 ETF（TQQQ / SOXL）单日可以 ±20% 以上。</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const WARM=80, NAME={SPY:'标普500 ETF',QQQ:'纳指100 ETF',SMH:'半导体 ETF(SMH)',SOXX:'半导体 ETF(SOXX)',TQQQ:'3 倍做多纳指',SOXL:'3 倍做多半导体'};
+let DATA=null,G=null,CH=null;
+const f=(x,n=2)=>(+x).toFixed(n), pc=(x,n=2)=>(x>0?'+':'')+(x*100).toFixed(n)+'%', cls=x=>x>0?'up':(x<0?'dn':'');
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function dstr(n){const s=String(n);return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)}
+function dayDiff(a,b){return (Date.parse(dstr(b))-Date.parse(dstr(a)))/864e5}
+function ema(a,n){const k=2/(n+1),o=[];let s=a[0];for(let i=0;i<a.length;i++){s=i?s+k*(a[i]-s):a[0];o.push(s)}return o}
+function sma(a,n){const o=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];o.push(i>=n-1?s/n:null)}return o}
+function prep(sym){const D=DATA[sym];if(D._m)return D;
+  const e12=ema(D.c,12),e26=ema(D.c,26),d=e12.map((x,i)=>x-e26[i]),dea=ema(d,9);D._m={dif:d,dea,hs:d.map((x,i)=>2*(x-dea[i])),m5:sma(D.c,5),m20:sma(D.c,20),m60:sma(D.c,60),v20:sma(D.v,20)};
+  D._gap=[];for(let i=1;i<D.d.length;i++)if(dayDiff(D.d[i-1],D.d[i])>7)D._gap.push(i);return D}
+function pick(seed,symSel,L){
+  const r=rng(seed),syms=Object.keys(DATA),sym=symSel==='any'?syms[Math.floor(r()*syms.length)]:symSel;const D=prep(sym),n=D.c.length;
+  for(let k=0;k<50;k++){const start=WARM+Math.floor(r()*(n-WARM-L-1));if(!D._gap.some(g=>g>start-WARM&&g<=start+L))return {sym,start}}
+  return {sym,start:WARM}}
+function newGame(again){
+  const L=+$('len').value,symSel=$('sym').value;let seed=again&&G?G.seed:($('seed').value?+$('seed').value:Math.floor(Math.random()*1e6));
+  const p=pick(seed,again&&G?G.symSel:symSel,L);$('seedshow').textContent='本局种子 '+seed;
+  G={seed,symSel:again&&G?G.symSel:symSel,L,sym:p.sym,start:p.start,t:0,cash:1e5,sh:0,target:0,fee:(+$('fee').value||0)/1e4,eq:[1e5],trades:[],lots:{cost:0,sh:0},wins:0,sells:0,done:false,reveal:false};
+  $('res').style.display='none';render()}
+function step(){
+  if(G.done)return;const D=prep(G.sym),i=G.start+G.t+1,p=D.o[i];
+  const E=G.cash+G.sh*p,want=G.target*E,have=G.sh*p,diff=want-have;
+  if(Math.abs(diff)>E*0.02){
+    if(diff>0){const a=Math.min(diff,G.cash/(1+G.fee));const s=a/p;G.lots.cost=(G.lots.cost*G.lots.sh+a)/(G.lots.sh+s);G.lots.sh+=s;G.sh+=s;G.cash-=a*(1+G.fee);G.trades.push({t:G.t+1,side:'买',p,a})}
+    else{const a=-diff,s=Math.min(a/p,G.sh);G.sh-=s;G.cash+=s*p*(1-G.fee);G.sells++;if(p>G.lots.cost)G.wins++;G.lots.sh=Math.max(0,G.lots.sh-s);G.trades.push({t:G.t+1,side:'卖',p,a:s*p})}}
+  G.t++;G.eq.push(G.cash+G.sh*D.c[i]);if(G.t>=G.L)finish()}
+function maxdd(a){let pk=a[0],m=0;for(const x of a){pk=Math.max(pk,x);m=Math.min(m,x/pk-1)}return m}
+function finish(){G.done=true;G.reveal=true;const D=prep(G.sym),s=G.start;
+  const bh=[];for(let k=0;k<=G.t;k++)bh.push(1e5*D.c[s+k]/D.c[s]);G.bh=bh;
+  const ret=G.eq[G.t]/1e5-1,bret=bh[G.t]/1e5-1;
+  const rec={seed:G.seed,sym:G.sym,len:G.L,t:G.t,ret,bh:bret,n:G.trades.length};
+  const H=JSON.parse(localStorage.getItem('simhist')||'[]');H.unshift(rec);localStorage.setItem('simhist',JSON.stringify(H.slice(0,30)));
+  const r=$('res');r.style.display='';
+  const win=G.sells?`${G.wins}/${G.sells}`:'—';
+  r.innerHTML=`<b>结果揭晓</b>：这一段是 <b>${G.sym}（${NAME[G.sym]}）</b>，${dstr(D.d[s])} ～ ${dstr(D.d[s+G.t])}，共 ${G.t} 个交易日。<br>
+  你：<b class="${cls(ret)}">${pc(ret)}</b>（最大回撤 ${pc(maxdd(G.eq))}，交易 ${G.trades.length} 笔，卖出盈利 ${win}）　一直持有：<b class="${cls(bret)}">${pc(bret)}</b>（最大回撤 ${pc(maxdd(bh))}）　<b class="${cls(ret-bret)}">${ret>=bret?'跑赢':'跑输'}持有 ${pc(Math.abs(ret-bret))}</b><br>
+  <span class="small">图里的 ▲ 是你的买入、▼ 是卖出，横轴已换成真实日期。种子 ${G.seed} + 长度 ${G.L} + 品种设置「${G.symSel==='any'?'盲选':G.symSel}」可以重现这一段。</span>`;
+  renderHist();render()}
+function renderHist(){const H=JSON.parse(localStorage.getItem('simhist')||'[]');
+  if(!H.length){$('hist').innerHTML='<tr><td class="mut">还没有记录，先打一局。</td></tr>';return}
+  const avg=H.reduce((a,x)=>a+x.ret-x.bh,0)/H.length,w=H.filter(x=>x.ret>x.bh).length;
+  $('hist').innerHTML=`<tr><th>种子</th><th>品种</th><th>天数</th><th>你</th><th>一直持有</th><th>差</th><th>交易</th></tr>`+H.slice(0,12).map(x=>`<tr><td>${x.seed}</td><td>${x.sym}</td><td>${x.t}</td><td class="${cls(x.ret)}">${pc(x.ret)}</td><td class="${cls(x.bh)}">${pc(x.bh)}</td><td class="${cls(x.ret-x.bh)}">${pc(x.ret-x.bh)}</td><td>${x.n}</td></tr>`).join('')+
+  `<tr><td colspan="7" class="small" style="text-align:left">共 ${H.length} 局：跑赢持有 ${w} 局（${(w/H.length*100).toFixed(0)}%），平均相对持有 ${pc(avg)}</td></tr>`}
+function render(){
+  if(!G)return;const D=prep(G.sym),M=D._m,s=G.start,t=G.t,a=s-WARM,b=s+t+1;
+  const base=D.c[a],nm=x=>x/base*100;let vb=0;for(let i=a;i<s;i++)vb+=D.v[i];vb=vb/(s-a)||1;const nv=x=>x==null?null:+(x/vb).toFixed(3);
+  const lab=[];for(let i=a;i<b;i++)lab.push(G.reveal?dstr(D.d[i]):(i<s?`历史${i-s}`:`第${i-s}天`));
+  const idx=[];for(let i=a;i<b;i++)idx.push(i);
+  const candle=idx.map(i=>[nm(D.o[i]),nm(D.c[i]),nm(D.l[i]),nm(D.h[i])]);
+  const sl=(arr)=>idx.map(i=>arr[i]==null?null:nm(arr[i]));
+  const mk=[];G.trades.forEach(tr=>{const i=s+tr.t;mk.push({coord:[lab[i-a],nm(D.o[i])],symbol:'triangle',symbolRotate:tr.side==='买'?0:180,symbolSize:14,itemStyle:{color:tr.side==='买'?'#d6342c':'#1c9a4b'}})});
+  const dayAt=s-a;
+  const opt={animation:false,tooltip:{trigger:'axis',axisPointer:{type:'cross'},confine:true,textStyle:{fontSize:12}},axisPointer:{link:[{xAxisIndex:'all'}]},
+    legend:{data:['MA5','MA20','MA60','20日均量'],top:0,textStyle:{fontSize:11}},
+    dataZoom:[{type:'inside',xAxisIndex:[0,1,2],start:Math.max(0,100-100*Math.min(1,110/lab.length)),end:100}],
+    grid:[{left:50,right:14,top:26,height:'46%'},{left:50,right:14,top:'58%',height:'17%'},{left:50,right:14,top:'79%',height:'13%'}],
+    xAxis:[0,1,2].map(g=>({type:'category',gridIndex:g,data:lab,axisLabel:{show:g===2,fontSize:10},axisTick:{show:false}})),
+    yAxis:[{gridIndex:0,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:10}},{gridIndex:1,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:10}},{gridIndex:2,scale:true,splitNumber:2,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:10}}],
+    series:[{name:'K线',type:'candlestick',data:candle,itemStyle:{color:'#d6342c',color0:'#1c9a4b',borderColor:'#d6342c',borderColor0:'#1c9a4b'},markPoint:{data:mk,animation:false},
+        markLine:{silent:true,symbol:'none',animation:false,lineStyle:{color:'#aaa',type:'dashed'},data:[{xAxis:lab[dayAt],label:{formatter:'起点',fontSize:10}}]}},
+      {name:'MA5',type:'line',data:sl(M.m5),showSymbol:false,itemStyle:{color:'#e08a00'},lineStyle:{width:1,color:'#e08a00'}},{name:'MA20',type:'line',data:sl(M.m20),showSymbol:false,itemStyle:{color:'#1f6fd1'},lineStyle:{width:1.2,color:'#1f6fd1'}},{name:'MA60',type:'line',data:sl(M.m60),showSymbol:false,itemStyle:{color:'#7a3fb0'},lineStyle:{width:1.2,color:'#7a3fb0'}},
+      {name:'柱',type:'bar',xAxisIndex:1,yAxisIndex:1,data:idx.map(i=>({value:+(M.hs[i]/base*100).toFixed(4),itemStyle:{color:M.hs[i]>0?'#d6342c':'#1c9a4b'}})),barWidth:'70%'},
+      {name:'DIF',type:'line',xAxisIndex:1,yAxisIndex:1,data:idx.map(i=>+(M.dif[i]/base*100).toFixed(4)),showSymbol:false,lineStyle:{width:1.1,color:'#e08a00'}},
+      {name:'DEA',type:'line',xAxisIndex:1,yAxisIndex:1,data:idx.map(i=>+(M.dea[i]/base*100).toFixed(4)),showSymbol:false,lineStyle:{width:1.1,color:'#1f6fd1'}},
+      {name:'成交量',type:'bar',xAxisIndex:2,yAxisIndex:2,data:idx.map(i=>({value:nv(D.v[i]),itemStyle:{color:D.c[i]>=D.o[i]?'#d6342c':'#1c9a4b'}})),barWidth:'70%'},
+      {name:'20日均量',type:'line',xAxisIndex:2,yAxisIndex:2,data:idx.map(i=>nv(M.v20[i])),showSymbol:false,itemStyle:{color:'#555'},lineStyle:{width:1.2,color:'#555'}}]};
+  if(!CH){CH=echarts.init($('chart'));addEventListener('resize',()=>CH.resize())}CH.setOption(opt,true);
+  const eq=G.eq[t],ret=eq/1e5-1,pos=G.sh*D.c[s+t]/eq;
+  $('kv').innerHTML=`<div>第几天<b>${t} / ${G.L}</b></div><div>总资产<b>${f(eq,0)}</b></div><div>收益<b class="${cls(ret)}">${pc(ret)}</b></div><div>当前仓位<b>${(pos*100).toFixed(0)}%</b></div><div>最大回撤<b>${pc(maxdd(G.eq))}</b></div><div>交易笔数<b>${G.trades.length}</b></div>`+(G.reveal?`<div>一直持有<b class="${cls(G.bh[t]/1e5-1)}">${pc(G.bh[t]/1e5-1)}</b></div>`:'');
+  $('tg').innerHTML=[0,.25,.5,.75,1].map(v=>`<button data-v="${v}" class="buy ${G.target===v?'on':''}" ${G.done?'disabled':''}>${v*100}%</button>`).join(' ');
+  $('next').disabled=$('ff5').disabled=$('end').disabled=G.done;
+  const have=pos,tgt=G.target;$('pend').textContent=G.done?'本局已结束':(Math.abs(have-tgt)<0.02?'目标仓位与当前一致：明天不动':`明天开盘调到 ${tgt*100}%（现 ${(have*100).toFixed(0)}%）`);
+  $('hint').textContent=G.reveal?'':`价格已归一化（窗口起点 = 100），下方三块依次是 MACD、成交量（相对量，历史 80 天均量 = 1）。窗口前给你 ${WARM} 天历史；虚线右边是你在走的部分。`}
+function init(){
+  $('new').onclick=()=>newGame(false);
+  $('again').onclick=()=>newGame(true);
+  $('next').onclick=step;$('ff5').onclick=()=>{for(let i=0;i<5&&!G.done;i++)step();render()};$('end').onclick=()=>{if(!G.done){finish()}};
+  $('tg').onclick=e=>{const v=e.target.dataset.v;if(v!=null&&!G.done){G.target=+v;render()}};
+  addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;if(e.code==='Space'){e.preventDefault();step();render()}if(e.key==='ArrowRight'){step();render()}});
+  $('next').onclick=()=>{step();render()};
+  renderHist();newGame(false);
+  if(location.hash==='#demo'){G.target=1;for(let i=0;i<Math.floor(G.L/3);i++)step();G.target=0;for(let i=0;i<Math.floor(G.L/6);i++)step();G.target=.5;while(!G.done)step();render()}}
+fetch('sim/data.json?v='+Date.now()).then(r=>r.json()).then(j=>{DATA=j;init()}).catch(e=>{document.querySelector('.sub').textContent='数据加载失败：'+e.message});
+</script></body></html>
