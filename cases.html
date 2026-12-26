@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>最近真实案例 · 买卖点逐笔看图 · 小七投研</title>
+<script src="echarts.min.js"></script>
+<style>
+:root{--bg:#faf8f4;--card:#fff;--ink:#2b2620;--ink2:#6b6257;--line:#e8e2d8;--up:#d6342c;--down:#1c9a4b;--stop:#f08c00;--pur:#7a3fb0;--blue:#1f6fd1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:14px 14px 60px}
+a.back{color:var(--ink2);text-decoration:none;font-size:13px}
+h1{font-size:22px;margin:6px 0 2px}.sub{color:var(--ink2);font-size:13px;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.verdict{border-left:4px solid var(--stop);font-size:14px}.verdict b{color:var(--up)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+.grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;font-size:14px;padding:5px 12px;border:1px solid var(--line);background:#fff;border-radius:9px;cursor:pointer;color:var(--ink)}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+select{min-width:210px}
+#chart{width:100%;height:720px}@media(max-width:700px){#chart{height:620px}select{min-width:150px}}
+.legend{font-size:12.5px;color:var(--ink2);display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 2px 6px}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px dashed;vertical-align:middle;margin-right:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--ink2);font-weight:600;background:#fbf9f5}th:first-child,td:first-child{text-align:left}
+.up{color:var(--up);font-weight:600}.dn{color:var(--down);font-weight:600}.mut{color:var(--ink2)}
+.scroll{overflow-x:auto}.small{font-size:12.5px;color:var(--ink2)}
+tr.cur td{background:#fff7e6}tr.click{cursor:pointer}tr.click:hover td{background:#f6f1e8}.pill{display:inline-block;padding:0 7px;border-radius:8px;font-size:12px;background:#f1ece3;color:#6b6257;margin-left:4px}.big{font-size:26px;font-weight:700}.kpis{display:flex;flex-wrap:wrap;gap:10px}.kpi{flex:1 1 200px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.dsum{font-size:14px}
+</style></head><body><div class="wrap">
+<a class="back" href="./">‹ 返回指标学堂</a>
+<h1>最近真实案例 · 每一笔都画出来</h1>
+<div class="sub">SOXL / SOXS / TQQQ / SQQQ · 5 分钟线 · 美股常规时段 · 最近 30 个交易日<b>每一次</b>信号都列出来（不挑）· 买点 / 卖点 / 止损 / 止盈都标在图上</div>
+<div class="card verdict" id="verdict">加载中…</div>
+<div class="card" id="kpis"></div>
+<div class="bar">
+  <div class="grp" id="strats"></div>
+  <div class="grp" id="syms"></div>
+  <div class="grp"><button id="prev">‹</button><select id="day"></select><button id="next">›</button></div>
+</div>
+<div class="card"><div id="chart"></div>
+<div class="legend"><span><b style="color:#d6342c">▲</b> 买入（信号那根走完后的下一根开盘）</span><span><b style="color:#d6342c">▼</b>/<b style="color:#1c9a4b">▼</b> 卖出（红=赚 绿=亏，标注扣成本后收益）</span>
+<span><i style="border-color:#f08c00"></i>止损价</span><span><i style="border-color:#d6342c"></i>止盈价</span>
+<span style="color:#f08c00">橙色底 = 风险区</span><span style="color:#d6342c">红色底 = 目标区</span><span>○ 空心圆 = 信号（含持仓中没买的）</span></div></div>
+<div class="card dsum" id="daysum"></div>
+<div class="card scroll"><table id="trades"></table></div>
+<div class="card scroll"><div style="margin-bottom:6px"><b>最近 30 天这个策略的全部交易</b> <span class="small">（点一行跳到那张图）</span></div><table id="all"></table></div>
+<div class="card small" id="note"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const S={sym:'SOXL',day:null,st:'air'};let IDX=null,CH=null;const cache={};
+const f2=(x,n=2)=>x==null?'—':(+x).toFixed(n);
+const pc=(x,n=2)=>x==null?'—':((x>0?'+':'')+(+x).toFixed(n)+'%');
+const cls=x=>x>0?'up':(x<0?'dn':'');const C=()=>IDX.cost;
+async function jget(u){const r=await fetch(u+'?v='+(IDX?encodeURIComponent(IDX.built):Date.now()));if(!r.ok)throw new Error(u+' '+r.status);return r.json();}
+async function getDay(sym,day){const k=sym+day;if(k in cache)return cache[k];try{cache[k]=await jget(`cases/${sym}_${day}.json`);}catch(e){cache[k]=null;}return cache[k];}
+function hashSet(){location.hash=`#${S.st}/${S.sym}/${S.day}`}
+function hashGet(){const p=(location.hash||'').slice(1).split('/');if(p[0]&&IDX.strats.some(x=>x.key===p[0]))S.st=p[0];if(p[1]&&IDX.syms.includes(p[1]))S.sym=p[1];if(p[2]&&IDX.days.includes(p[2]))S.day=p[2];}
+const dlab=d=>`${d.slice(4,6)}-${d.slice(6)}`;
+function fill(){
+  $('strats').innerHTML=IDX.strats.map(p=>`<button data-k="${p.key}" class="${p.key===S.st?'on':''}" title="${p.desc}">${p.name}</button>`).join('');
+  $('syms').innerHTML=IDX.syms.map(s=>`<button data-s="${s}" class="${s===S.sym?'on':''}">${s}</button>`).join('');
+  const sel=$('day');sel.innerHTML='';
+  IDX.days.forEach(d=>{const inf=((IDX.per_day[d]||{})[S.sym]||{})[S.st];const o=document.createElement('option');o.value=d;
+    o.textContent=inf?`${d.slice(0,4)}-${dlab(d)}　${inf.n} 笔 · ${pc(inf.pnl)}`:`${d.slice(0,4)}-${dlab(d)}　无数据`;if(d===S.day)o.selected=true;sel.appendChild(o);});
+}
+function kpis(){
+  const P=IDX.strats.find(p=>p.key===S.st),r=P.recent,a=P.all;
+  const box=(t,v,s)=>`<div class="kpi"><div class="small">${t}</div><div class="big">${v}</div><div class="small">${s}</div></div>`;
+  $('kpis').innerHTML=`<div style="margin-bottom:6px"><b>「${P.name}」</b><span class="small">　${P.desc}</span></div><div class="kpis">`+
+   box('最近 30 天：赚 / 亏',`<span class="up">${Math.round(r.n*r.win/100)}</span> / <span class="dn">${r.n-Math.round(r.n*r.win/100)}</span>`,`共 ${r.n} 笔，胜率 ${f2(r.win,0)}%；止盈 ${r.tp}、止损 ${r.sl}、到时卖 ${r.tm}`)+
+   box('最近 30 天：合计（扣成本）',`<span class="${cls(r.sum)}">${pc(r.sum)}</span>`,`每笔 ${pc(r.net,3)}；最好 ${pc(r.best)}、最差 ${pc(r.worst)}`)+
+   box('4 年同一规则',`<span class="${cls(a.net)}">${pc(a.net,3)}</span>`,`每笔（扣成本）；${a.n.toLocaleString()} 笔，胜率 ${f2(a.win,0)}%；${IDX.split} 起 ${pc(P.test.net,3)}`)+`</div>`;
+}
+function allTable(){
+  const R=IDX.recent.filter(r=>r.strat===S.st);
+  $('all').innerHTML=`<tr><th>日期</th><th>品种</th><th>买入</th><th>买价</th><th>止损</th><th>止盈</th><th>卖出</th><th>卖价</th><th>原因</th><th>扣成本后</th></tr>`+
+   (R.length?R.map(r=>`<tr class="click ${r.day===S.day&&r.sym===S.sym?'cur':''}" data-d="${r.day}" data-s="${r.sym}"><td>${dlab(r.day)}</td><td>${r.sym}</td><td>${hm(r.buy)}</td><td>${f2(r.ent,2)}</td><td>${f2(r.sl,2)}</td><td>${f2(r.tp,2)}</td><td>${hm(r.sell)}</td><td>${f2(r.px,2)}</td><td>${r.why}</td><td class="${cls(r.ret-C())}">${pc(r.ret-C())}</td></tr>`).join(''):'<tr><td colspan="10" class="mut">没有交易</td></tr>');
+}
+async function render(){
+  fill();kpis();allTable();hashSet();
+  const D=await getDay(S.sym,S.day);
+  if(!D){$('daysum').innerHTML='这一天这只没有数据。';$('trades').innerHTML='';if(CH)CH.clear();return;}
+  const lab=D.m.map(hm),n=D.m.length,trades=D.trades[S.st]||[],sigs=D.sigs[S.st]||[];
+  const candle=D.o.map((o,i)=>[o,D.c[i],D.l[i],D.h[i]]);const hist=D.dif.map((d,i)=>+(2*(d-D.dea[i])).toFixed(4));
+  const UP='#d6342c',DN='#1c9a4b';const mp=[],ml=[],ma=[];
+  trades.forEach((t,k)=>{const net=t.ret-C(),win=net>0;
+    mp.push({coord:[lab[t.p],t.ent],symbol:'triangle',symbolSize:16,itemStyle:{color:UP},label:{show:true,formatter:'买'+(k+1),position:'bottom',color:UP,fontWeight:'bold',fontSize:12}});
+    mp.push({coord:[lab[t.x],t.px],symbol:'triangle',symbolRotate:180,symbolSize:16,itemStyle:{color:win?UP:DN,borderColor:'#222',borderWidth:1},label:{show:true,formatter:`卖${k+1} ${t.why} ${pc(net)}`,position:'top',color:win?UP:DN,fontSize:12,fontWeight:'bold'}});
+    ml.push([{coord:[lab[t.p],t.ent],lineStyle:{color:win?UP:DN,width:3,type:'solid'},symbol:'none'},{coord:[lab[t.x],t.px],symbol:'none'}]);
+    ml.push([{coord:[lab[t.p],t.sl],lineStyle:{color:'#f08c00',type:'dashed',width:1.8},symbol:'none',label:{show:true,formatter:'止损 '+f2(t.sl,2),position:'insideStartBottom',color:'#c26f00',fontSize:11}},{coord:[lab[t.x],t.sl],symbol:'none'}]);
+    ma.push([{xAxis:lab[t.p],yAxis:t.ent,itemStyle:{color:'rgba(240,140,0,0.16)'}},{xAxis:lab[t.x],yAxis:t.sl}]);
+    ml.push([{coord:[lab[t.p],t.tp],lineStyle:{color:UP,type:'dashed',width:1.8},symbol:'none',label:{show:true,formatter:'止盈 '+f2(t.tp,2),position:'insideStartTop',color:UP,fontSize:11}},{coord:[lab[t.x],t.tp],symbol:'none'}]);
+    ma.push([{xAxis:lab[t.p],yAxis:t.ent,itemStyle:{color:'rgba(214,52,44,0.10)'}},{xAxis:lab[t.x],yAxis:t.tp}]);});
+  const slS=new Array(n).fill(null),tpS=new Array(n).fill(null);trades.forEach(t=>{slS[t.p]=t.sl;slS[t.x]=t.sl;tpS[t.p]=t.tp;tpS[t.x]=t.tp;});
+  const sigPts=sigs.map(i=>({value:[lab[i],+(D.l[i]*0.998).toFixed(3)]}));
+  const opt={animation:false,
+    tooltip:{trigger:'axis',axisPointer:{type:'cross'},confine:true,backgroundColor:'rgba(255,255,255,.96)',borderColor:'#ddd',textStyle:{color:'#222',fontSize:12},
+      formatter:ps=>{const i=ps[0].dataIndex;return `<b>${lab[i]}</b>（美东）<br>开 ${f2(D.o[i],3)}　高 ${f2(D.h[i],3)}<br>低 ${f2(D.l[i],3)}　收 ${f2(D.c[i],3)}<br>量 ${D.v[i].toLocaleString()}<br>DIF ${f2(D.dif[i],4)}　DEA ${f2(D.dea[i],4)}<br>红绿柱 ${f2(hist[i],4)}`;}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    dataZoom:[{type:'inside',xAxisIndex:[0,1,2]},{type:'slider',xAxisIndex:[0,1,2],bottom:4,height:18}],
+    grid:[{left:58,right:18,top:24,height:'50%'},{left:58,right:18,top:'62%',height:'20%'},{left:58,right:18,top:'85%',height:'8%'}],
+    xAxis:[0,1,2].map(g=>({type:'category',gridIndex:g,data:lab,boundaryGap:true,axisLabel:{show:g===2,fontSize:11},axisTick:{show:false},axisLine:{lineStyle:{color:'#bbb'}}})),
+    yAxis:[{gridIndex:0,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:11}},{gridIndex:1,scale:true,splitLine:{lineStyle:{color:'#eee'}},axisLabel:{fontSize:11}},{gridIndex:2,splitNumber:2,axisLabel:{show:false},splitLine:{show:false}}],
+    series:[
+      {name:'K线',type:'candlestick',xAxisIndex:0,yAxisIndex:0,data:candle,itemStyle:{color:UP,color0:DN,borderColor:UP,borderColor0:DN},markPoint:{data:mp,animation:false},markLine:{silent:true,symbol:'none',animation:false,data:ml},markArea:{silent:true,data:ma}},
+      {name:'sl',type:'line',xAxisIndex:0,yAxisIndex:0,data:slS,showSymbol:false,lineStyle:{opacity:0},tooltip:{show:false},silent:true},
+      {name:'tp',type:'line',xAxisIndex:0,yAxisIndex:0,data:tpS,showSymbol:false,lineStyle:{opacity:0},tooltip:{show:false},silent:true},
+      {name:'信号',type:'scatter',xAxisIndex:0,yAxisIndex:0,data:sigPts,symbol:'circle',symbolSize:9,itemStyle:{color:'rgba(255,255,255,0)',borderColor:'#7a3fb0',borderWidth:1.5},tooltip:{show:false}},
+      {name:'红绿柱',type:'bar',xAxisIndex:1,yAxisIndex:1,data:hist.map(v=>({value:v,itemStyle:{color:v>0?UP:DN}})),barWidth:'80%'},
+      {name:'DIF',type:'line',xAxisIndex:1,yAxisIndex:1,data:D.dif,showSymbol:false,lineStyle:{width:1.3,color:'#e08a00'}},
+      {name:'DEA',type:'line',xAxisIndex:1,yAxisIndex:1,data:D.dea,showSymbol:false,lineStyle:{width:1.3,color:'#1f6fd1'}},
+      {name:'成交量',type:'bar',xAxisIndex:2,yAxisIndex:2,data:D.v.map((v,i)=>({value:v,itemStyle:{color:D.c[i]>=D.o[i]?UP:DN}})),barWidth:'80%'}]};
+  if(!CH){CH=echarts.init($('chart'));window.addEventListener('resize',()=>CH.resize());}
+  CH.setOption(opt,true);
+  const tot=trades.reduce((a,t)=>a+t.ret-C(),0),P=IDX.strats.find(p=>p.key===S.st);
+  $('daysum').innerHTML=`<b>${S.sym} ${D.day}</b>　「${P.name}」信号 <b>${sigs.length}</b> 个，成交 <b>${trades.length}</b> 笔（其余信号出现时手上还有仓位、或 15:00 后），合计扣成本 <b class="${cls(tot)}">${pc(tot)}</b>`;
+  $('trades').innerHTML=`<tr><th>#</th><th>买入</th><th>买价</th><th>止损</th><th>止盈</th><th>风险</th><th>卖出</th><th>卖价</th><th>原因</th><th>毛收益</th><th>扣成本后</th><th>持有(分)</th></tr>`+
+    (trades.length?trades.map((t,k)=>`<tr><td>${k+1}</td><td>${lab[t.p]}</td><td>${f2(t.ent,3)}</td><td>${f2(t.sl,3)}</td><td>${f2(t.tp,3)}</td><td>${pc((t.sl/t.ent-1)*100)}</td><td>${lab[t.x]}</td><td>${f2(t.px,3)}</td><td>${t.why}</td><td class="${cls(t.ret)}">${pc(t.ret)}</td><td class="${cls(t.ret-C())}">${pc(t.ret-C())}</td><td>${t.hold}</td></tr>`).join(''):`<tr><td colspan="12" class="mut" style="text-align:center">这一天这只没有成交</td></tr>`);
+}
+async function init(){
+  IDX=await jget('cases/index.json');S.day=IDX.days[0];{const r=IDX.recent.find(r=>r.strat===S.st);if(r){S.day=r.day;S.sym=r.sym;}}hashGet();
+  const t=IDX.strats.map(p=>`「${p.name}」最近 ${p.recent.n} 笔赚 ${Math.round(p.recent.n*p.recent.win/100)} 笔（${f2(p.recent.win,0)}%），合计 <b class="${cls(p.recent.sum)}">${pc(p.recent.sum)}</b>`).join('；');
+  $('verdict').innerHTML=`<b>先说结论：</b>最近 30 个交易日（${dlab(IDX.days[IDX.days.length-1])} ～ ${dlab(IDX.days[0])}），4 只三倍 ETF 上 4 个策略<b>每一次</b>信号都按同一套规则买卖：${t}。同一规则 4 年各几百到几千笔，胜率 43%～46%，扣成本每笔约 −0.07% ～ −0.13%。「二次金叉·往上走」是老大 12-09 要求加的过滤（金叉抬高、站上上升均线、30 分钟 DIF 向上），再加 10:00 前不进场后，4 年 337 笔每笔 −0.007%（基本打平），2025 年起 +0.133%，是 4 个里唯一接近不亏的，但样本少、还不能当买点。<br>胜率 40% 出头、止损次数比止盈多，是因为止盈放在 1.5 倍风险：赚的时候赚得多一点，但赚的次数少，加起来刚好被成本吃掉。数据：CNBC 1 分钟线合成 5 分钟，更新于 ${IDX.built}。`;
+  $('strats').onclick=e=>{const k=e.target.dataset.k;if(k){S.st=k;const r=IDX.recent.find(r=>r.strat===k&&r.sym===S.sym)||IDX.recent.find(r=>r.strat===k);if(r&&!((IDX.per_day[S.day]||{})[S.sym]||{})[k]?.n){S.day=r.day;S.sym=r.sym;}render();}};
+  $('syms').onclick=e=>{const s=e.target.dataset.s;if(s){S.sym=s;render();}};
+  $('day').onchange=e=>{S.day=e.target.value;render();};
+  $('prev').onclick=()=>{const i=IDX.days.indexOf(S.day);if(i<IDX.days.length-1){S.day=IDX.days[i+1];render();}};
+  $('next').onclick=()=>{const i=IDX.days.indexOf(S.day);if(i>0){S.day=IDX.days[i-1];render();}};
+  $('all').onclick=e=>{const tr=e.target.closest('tr');if(tr&&tr.dataset.d){S.day=tr.dataset.d;S.sym=tr.dataset.s;render();window.scrollTo({top:0,behavior:'smooth'});}};
+  document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('next').click();});
+  $('note').innerHTML=`规则（三个策略一样，事先写死，不是事后挑的）：① 信号那根 5 分钟 K 线走完，下一根开盘买；只在 15:00 前开仓；一次只持一笔。② 止损 = 信号前 30 分钟的最低价，最多 −1.5%（离买价太近时按 −1%）。③ 止盈 = 买价 + 1.5 × 风险。④ 都没碰到就持有 60 分钟卖，最晚 15:55 收盘卖；同一根 K 线里止损止盈都碰到按止损算。⑤ 成本来回 ${C()}%。⑥ MACD 用常规时段 5 分钟线连续计算（看盘软件若含盘前盘后，数值会略有不同）。⑦ 地址 #策略/品种/日期 可直接分享；← → 切日期。`;
+  render();
+}
+init().catch(e=>{$('verdict').textContent='加载失败：'+e.message;});
+</script></body></html>
